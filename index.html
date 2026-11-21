@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MenteWiki · Enciclopedia de psicología y bienestar</title>
+  <meta name="description" content="Wiki de psicología con artículos, recursos y directorio.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <button id="menuBtn" class="icon-btn" aria-label="Abrir menú" aria-expanded="false">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    </button>
+    <a class="brand" href="#/"><span class="logo-mark">◆</span><span id="brandName">MenteWiki</span></a>
+    <form id="topSearch" class="top-search" role="search">
+      <input type="search" id="topSearchInput" placeholder="Buscar artículos…" aria-label="Buscar">
+    </form>
+    <button id="loginBtn" class="btn small">Iniciar sesión</button>
+  </header>
+
+  <div id="adminBar" class="admin-bar" hidden></div>
+
+  <div id="overlay" class="overlay" hidden></div>
+  <aside id="drawer" class="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <a class="brand dark" href="#/"><span class="logo-mark">◆</span><span id="drawerBrand">MenteWiki</span></a>
+      <button id="closeMenu" class="icon-btn" aria-label="Cerrar menú">✕</button>
+    </div>
+    <nav id="menu"></nav>
+  </aside>
+
+  <main id="app"></main>
+
+  <footer class="footer">
+    <p id="footerText"></p>
+  </footer>
+
+  <div id="modalRoot"></div>
+  <script src="app.js"></script>
+</body>
+</html>
