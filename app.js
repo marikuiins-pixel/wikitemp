@@ -1,5 +1,5 @@
 /* MenteWiki — wiki con Firebase (Authentication + Firestore)
-   Roles: usuaiirio, moderador, administrador.
+   Roles: usuario, moderador, administrador.
    Colecciones: site/main, users, articles, comments, images, pdfs. */
 (function () {
   'use strict';
@@ -43,6 +43,10 @@
       image: '',
       height: 'normal'
     },
+    // Distribución de la portada: a = bloque grande, b = pequeño arriba, c = pequeño abajo
+    // Bloques posibles: 'hero' (buscador), 'pin' (imagen tipo anuncio), 'latest' (post más reciente), 'none'
+    layout: { a: 'hero', b: 'pin', c: 'latest', split: '1', side: 'left' },
+    pin: { image: '', link: '', alt: '' },
     featured: [],
     menu: {
       links: [
@@ -89,6 +93,8 @@
     return Object.assign(base, d, {
       theme: Object.assign({}, defaultSite.theme, d.theme),
       hero: Object.assign({}, defaultSite.hero, d.hero),
+      layout: Object.assign({}, defaultSite.layout, d.layout),
+      pin: Object.assign({}, defaultSite.pin, d.pin),
       menu: Object.assign({}, clone(defaultSite.menu), d.menu),
       featured: Array.isArray(d.featured) ? d.featured : [],
       sections: Array.isArray(d.sections) ? d.sections : clone(defaultSite.sections)
@@ -591,6 +597,8 @@
       bar.innerHTML = `<strong>${isAdmin() ? 'Modo administrador' : 'Modo moderador'}</strong>
         <button class="btn" data-act="new-article">+ Artículo</button>` + (isAdmin() ? `
         <button class="btn ghost" data-act="add-sec">+ Sección</button>
+        <button class="btn ghost" data-act="edit-layout">Distribución</button>
+        <button class="btn ghost" data-act="edit-pin">Anuncio</button>
         <button class="btn ghost" data-act="edit-look">Apariencia e imágenes</button>
         <button class="btn ghost" data-act="edit-site">Textos</button>
         <button class="btn ghost" data-act="edit-menu">Menú</button>
@@ -655,6 +663,79 @@
     </article>`;
   }
 
+  /* ---- Bloques de la portada ---- */
+  const LAYOUT_BLOCKS = [
+    { value: 'hero', label: 'Buscador (¿Qué quieres saber hoy?)' },
+    { value: 'pin', label: 'Imagen fija tipo anuncio' },
+    { value: 'latest', label: 'Post más reciente' },
+    { value: 'none', label: 'Vacío (sin bloque)' }
+  ];
+  function heroBlock(h) {
+    return `<section class="hero tile">
+        <div class="hero-bg" ${h.image ? `data-bg="${esc(h.image)}"` : ''}></div>
+        <div class="hero-in">
+          <h1>${esc(h.title)}</h1>
+          ${h.text ? `<p>${esc(h.text)}</p>` : ''}
+          <form class="search-card" id="heroSearch">
+            <input type="search" id="heroInput" placeholder="${esc(h.searchPlaceholder)}" aria-label="Buscar">
+            <button class="btn">Buscar</button>
+          </form>
+        </div>
+      </section>`;
+  }
+  const pinLinkOK = l => /^(#|https?:\/\/)/i.test(l || '');
+  function pinBlock(adm) {
+    const p = site.pin;
+    const tools = adm ? '<button class="btn small tile-edit" data-act="edit-pin">Editar anuncio</button>' : '';
+    if (!p.image) return `<div class="tile pin empty-pin"><p>Aquí va tu anuncio.<br><span class="muted small">Sube una imagen para mostrarla.</span></p>${tools}</div>`;
+    const img = `<div class="pin-img" role="img" aria-label="${esc(p.alt || 'Anuncio')}" data-bg="${esc(p.image)}"></div>`;
+    const ext = /^https?:/i.test(p.link || '');
+    const inner = pinLinkOK(p.link)
+      ? `<a class="pin-link" href="${esc(p.link)}" ${ext ? 'target="_blank" rel="noopener noreferrer"' : ''} aria-label="${esc(p.alt || 'Anuncio')}">${img}</a>`
+      : img;
+    return `<div class="tile pin">${inner}${tools}</div>`;
+  }
+  function latestBlock(a, adm) {
+    if (!a) return adm ? '<div class="tile pin empty-pin"><p>Aquí se mostrará el post más reciente.<br><span class="muted small">Aún no hay artículos.</span></p></div>' : '';
+    return `<article class="feat big latest tile">
+      <div class="cover" ${a.cover ? `data-bg="${esc(a.cover)}"` : ''}></div>
+      <a class="feat-link" href="#/article/${esc(a.id)}" aria-label="${esc(a.title)}"></a>
+      <div class="feat-body">
+        <span class="tag">Más reciente · ${tagLine(a)}</span>
+        <h3>${esc(a.title)}</h3>
+        ${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
+        <span class="meta">${esc(a.authorName || '')} · ${fmtDate(a.ts)}</span>
+      </div></article>`;
+  }
+  // Arma la cuadrícula superior según site.layout. Devuelve {html, usesLatest}
+  function topGrid(latest, adm) {
+    const L = site.layout, h = site.hero;
+    const render = k => k === 'hero' ? heroBlock(h)
+      : k === 'pin' ? ((site.pin.image || adm) ? pinBlock(adm) : '')
+      : k === 'latest' ? latestBlock(latest, adm) : '';
+    const seen = {};
+    const slot = k => { const v = L[k]; if (!['hero', 'pin', 'latest'].includes(v) || seen[v]) return ''; seen[v] = 1; return render(v); };
+    const A = slot('a'), B = slot('b'), C = slot('c');
+    if (!A && !B && !C) return { html: '', usesLatest: false };
+    const hasA = !!A, hasB = !!B, hasC = !!C, right = hasB || hasC;
+    const mirror = L.side === 'right';
+    const ratio = { '1': '1fr 1fr', '2': '3fr 2fr', '3': '2fr 3fr' }[L.split] || '1fr 1fr';
+    let cols, areas, mob = [];
+    if (hasA && right) {
+      const r = hasB && hasC ? ['b', 'c'] : (hasB ? ['b', 'b'] : ['c', 'c']);
+      cols = mirror ? ratio.split(' ').reverse().join(' ') : ratio;
+      areas = mirror ? `"${r[0]} a" "${r[1]} a"` : `"a ${r[0]}" "a ${r[1]}"`;
+    } else if (hasA) { cols = '1fr'; areas = '"a"'; }
+    else { cols = '1fr'; areas = hasB && hasC ? '"b" "c"' : (hasB ? '"b"' : '"c"'); }
+    if (hasA) mob.push('"a"'); if (hasB) mob.push('"b"'); if (hasC) mob.push('"c"');
+    const cell = (n, html) => html ? `<div class="tg-cell" style="grid-area:${n}">${html}</div>` : '';
+    return {
+      usesLatest: Object.keys(seen).includes('latest'),
+      html: `<div class="wrap top-wrap"><div class="top-grid h-${esc(h.height)}" style="--cols:${cols};--areas:${areas};--areas-m:${mob.join(' ')}">
+        ${cell('a', A)}${cell('b', B)}${cell('c', C)}</div></div>`
+    };
+  }
+
   function viewHome() {
     const h = site.hero, adm = isAdmin();
     const sorted = [...articles].sort(byTs);
@@ -679,18 +760,11 @@
 
     const seed = (!articles.length && adm) ? '<div class="empty-box"><p>Aún no hay artículos.</p><button class="btn" data-act="seed">Cargar artículos de ejemplo</button></div>' : '';
 
+    const top = topGrid(sorted[0], adm);
+    const recent = top.usesLatest ? sorted.slice(1, 7) : sorted.slice(0, 6);
+
     return `
-      <section class="hero h-${esc(h.height)}">
-        <div class="hero-bg" ${h.image ? `data-bg="${esc(h.image)}"` : ''}></div>
-        <div class="hero-in">
-          <h1>${esc(h.title)}</h1>
-          <p>${esc(h.text)}</p>
-          <form class="search-card" id="heroSearch">
-            <input type="search" id="heroInput" placeholder="${esc(h.searchPlaceholder)}" aria-label="Buscar">
-            <button class="btn">Buscar</button>
-          </form>
-        </div>
-      </section>
+      ${top.html}
       <div class="wrap">
         ${(feats.length || adm) ? `<div class="section-title"><h2>Destacados</h2>${adm ? `<button class="btn small ghost" data-act="add-feat">+ Fijar artículo</button>` : ''}</div>` : ''}
         ${feats.length ? `<div class="feat-grid" data-n="${feats.length}">${feats.map((a, i) => featCard(a, i, feats.length)).join('')}</div>` : (adm ? '<p class="muted">Ningún artículo fijado. Usa «Fijar artículo» para mostrarlo en la portada.</p>' : '')}
@@ -698,7 +772,7 @@
         ${site.menu.categories.length ? `<div class="chips">${site.menu.categories.map(c => `<a class="chip" href="#/cat/${encodeURIComponent(c.name)}">${esc(c.name)}<span>${counts[c.name] || 0}</span></a>`).join('')}</div>` : ''}
 
         <div class="section-title"><h2>Artículos recientes</h2><a href="#/all">Ver todos →</a></div>
-        ${sorted.length ? `<div class="grid">${sorted.slice(0, 6).map(articleCard).join('')}</div>` : (seed || '<p class="empty">Aún no hay artículos.</p>')}
+        ${recent.length ? `<div class="grid">${recent.map(articleCard).join('')}</div>` : (seed || '<p class="empty">Aún no hay artículos.</p>')}
       </div>
       <div class="wrap tight">
         ${sections}
@@ -1086,6 +1160,44 @@
     });
   }
 
+  function layoutModal() {
+    if (!isAdmin()) return;
+    const L = site.layout;
+    modal({
+      title: 'Distribución de la portada',
+      fields: [
+        { name: 'a', label: 'Bloque grande', type: 'select', options: LAYOUT_BLOCKS, value: L.a, hint: 'Ocupa toda la altura de un lado.' },
+        { name: 'b', label: 'Bloque pequeño de arriba', type: 'select', options: LAYOUT_BLOCKS, value: L.b },
+        { name: 'c', label: 'Bloque pequeño de abajo', type: 'select', options: LAYOUT_BLOCKS, value: L.c },
+        { name: 'side', label: 'Lado del bloque grande', type: 'select', options: [{ value: 'left', label: 'Izquierda' }, { value: 'right', label: 'Derecha' }], value: L.side },
+        { name: 'split', label: 'Ancho de las columnas', type: 'select', options: [{ value: '1', label: 'Iguales (50 / 50)' }, { value: '2', label: 'Bloque grande más ancho (60 / 40)' }, { value: '3', label: 'Bloque grande más angosto (40 / 60)' }], value: L.split, hint: 'La altura se cambia en «Apariencia e imágenes». En celular los bloques se apilan.' }
+      ],
+      save: v => {
+        const used = [v.a, v.b, v.c].filter(x => x !== 'none');
+        if (new Set(used).size !== used.length) return 'Cada bloque solo se puede usar una vez. Pon «Vacío» en los que sobren.';
+        return saveSite({ layout: { a: v.a, b: v.b, c: v.c, side: v.side, split: v.split } }).then(() => toast('Distribución guardada'));
+      }
+    });
+  }
+
+  function pinModal() {
+    if (!isAdmin()) return;
+    const p = site.pin;
+    modal({
+      title: 'Imagen fija (anuncio)',
+      fields: [
+        { name: 'image', label: 'Imagen', type: 'image', value: p.image || '', maxDim: 1400, hint: 'Se recorta para llenar el bloque. Usa una imagen horizontal (por ejemplo 1200×600).' },
+        { name: 'link', label: 'Enlace al hacer clic (opcional)', value: p.link || '', maxlength: 500, hint: 'https://… o un enlace interno como #/article/ID' },
+        { name: 'alt', label: 'Descripción de la imagen (accesibilidad)', value: p.alt || '', maxlength: 120 }
+      ],
+      save: v => {
+        const link = v.link.trim();
+        if (link && !pinLinkOK(link)) return 'El enlace debe empezar con https:// o con #/';
+        return saveSite({ pin: { image: v.image || '', link, alt: v.alt.trim() } }).then(() => toast('Anuncio actualizado'));
+      }
+    });
+  }
+
   function siteModal() {
     if (!isAdmin()) return;
     const h = site.hero;
@@ -1233,6 +1345,8 @@
       }
       case 'edit-site': siteModal(); break;
       case 'edit-look': lookModal(); break;
+      case 'edit-layout': layoutModal(); break;
+      case 'edit-pin': pinModal(); break;
       case 'edit-menu': menuModal(); break;
       case 'export': if (isAdmin()) exportData(); break;
       case 'seed': seedSample(); break;

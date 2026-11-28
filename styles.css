@@ -49,7 +49,7 @@ img{max-width:100%}
 .link-btn:hover{text-decoration:underline}
 .danger-text{color:#b3261e!important}
 
-/* Menuuú de usuario */
+/* Menú de usuario */
 .usermenu{position:relative}
 .usermenu-btn{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.12);border:0;color:#fff;font:inherit;font-weight:600;font-size:.9rem;padding:4px 12px 4px 4px;border-radius:999px;cursor:pointer}
 .usermenu-btn:hover{background:rgba(255,255,255,.2)}
@@ -334,3 +334,29 @@ button.ubadge.pick:hover{background:color-mix(in srgb,var(--bc) 22%,#fff)}
 .yt-wrap{position:relative;aspect-ratio:16/9;border-radius:var(--radius);overflow:hidden;margin:0 0 28px;background:#000;box-shadow:var(--shadow-sm)}
 .prose .yt-wrap{margin:28px 0}
 .yt-wrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+
+/* ---------- Portada en bloques (hero · anuncio · post más reciente) ---------- */
+.wrap.top-wrap{max-width:1280px;padding-bottom:10px}
+.top-grid{display:grid;gap:16px;grid-template-columns:var(--cols,1fr 1fr);grid-template-areas:var(--areas);grid-template-rows:minmax(0,1.35fr) minmax(0,1fr)}
+.top-grid.h-compact{min-height:380px} .top-grid.h-normal{min-height:520px} .top-grid.h-tall{min-height:680px}
+.tg-cell{min-width:0;min-height:0;display:flex}
+.tg-cell>.tile{flex:1;min-width:0}
+.top-grid .hero.tile{min-height:0;border-radius:var(--radius);box-shadow:var(--shadow-sm)}
+.top-grid .hero h1{font-size:clamp(1.7rem,3.6vw,2.7rem)}
+.top-grid .hero-in{padding:32px 20px;width:100%}
+.top-grid .hero p{margin-bottom:20px}
+.top-grid .feat.latest{min-height:0;box-shadow:var(--shadow-sm)}
+.top-grid .feat.latest h3{font-size:clamp(1.2rem,2.2vw,1.7rem)}
+.pin{position:relative;border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow-sm);background:var(--soft)}
+.pin-img{position:absolute;inset:0;background:linear-gradient(135deg,var(--deep),var(--accent));background-size:cover;background-position:center}
+.pin-link{position:absolute;inset:0;display:block}
+.pin.empty-pin{display:grid;place-items:center;text-align:center;padding:20px;border:2px dashed var(--line);background:var(--soft2);box-shadow:none}
+.pin.empty-pin p{margin:0;color:var(--muted)}
+.tile-edit{position:absolute;top:10px;right:10px;z-index:3}
+.pin.empty-pin .tile-edit{position:static;margin-top:12px}
+@media (max-width:860px){
+  .top-grid{grid-template-columns:1fr;grid-template-areas:var(--areas-m);grid-template-rows:none;min-height:0!important}
+  .top-grid .tg-cell{grid-area:auto!important}
+  .tg-cell:nth-child(n){min-height:240px}
+  .top-grid .tg-cell:first-child .hero.tile{min-height:340px}
+}
