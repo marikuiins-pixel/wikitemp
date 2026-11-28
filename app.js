@@ -1,11 +1,21 @@
-/* MenteWiki — wiki estática con panel de administración local.
-   Los datos se guardan en localStorage del navegador. */
+/* MenteWiki — wiki con Firebase (Authentication + Firestore).
+   El contenido se guarda en la nube y lo ve cualquier visitante.
+   Solo el usuario administrador creado en Firebase puede editarlo. */
 (function () {
   'use strict';
 
-  const KEY = 'mentewiki_data_v1';
-  const CRED_KEY = 'mentewiki_cred_v1';
-  const SESSION_KEY = 'mentewiki_session';
+  const fbOK = typeof firebase !== 'undefined'
+    && typeof firebaseConfig !== 'undefined'
+    && !!firebaseConfig.apiKey
+    && !/PEGA/i.test(firebaseConfig.apiKey);
+  let auth = null, docRef = null;
+  let currentUser = null;
+  let ready = !fbOK; // sin Firebase configurado se muestra el contenido de ejemplo
+  if (fbOK) {
+    firebase.initializeApp(firebaseConfig);
+    auth = firebase.auth();
+    docRef = firebase.firestore().collection('wiki').doc('main');
+  }
 
   /* ---------- Datos por defecto (placeholders) ---------- */
   const defaults = {
@@ -50,26 +60,22 @@
     ]
   };
 
-  /* ---------- Persistencia ---------- */
-  let db = load();
+  /* ---------- Persistencia (Firestore) ---------- */
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function load() {
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (e) { /* ignorar */ }
-    return clone(defaults);
-  }
+  let db = clone(defaults);
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(db)); }
-    catch (e) { alert('No se pudo guardar en este navegador (almacenamiento lleno o bloqueado).'); }
+    if (!fbOK) {
+      alert('Firebase no está configurado: los cambios no se guardarán. Revisa firebase-config.js.');
+      return Promise.resolve();
+    }
+    return docRef.set(clone(db)).catch(e => {
+      console.error(e);
+      alert('No se pudo guardar. ' + (e.code === 'permission-denied'
+        ? 'Tu usuario no tiene permiso de escritura (revisa las reglas de Firestore).'
+        : 'Revisa tu conexión.'));
+    });
   }
-  function getCred() {
-    try { const c = JSON.parse(localStorage.getItem(CRED_KEY)); if (c && c.user) return c; } catch (e) {}
-    return { user: 'admin', pass: 'admin' };
-  }
-  function setCred(c) { try { localStorage.setItem(CRED_KEY, JSON.stringify(c)); } catch (e) {} }
-  function isAdmin() { try { return sessionStorage.getItem(SESSION_KEY) === '1'; } catch (e) { return false; } }
+  function isAdmin() { return !!currentUser; }
 
   /* ---------- Utilidades ---------- */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -131,9 +137,12 @@
       e.preventDefault();
       const vals = {};
       opts.fields.forEach(f => vals[f.name] = form.elements[f.name].value);
-      const res = opts.save(vals);
-      if (typeof res === 'string') { const er = $('.err', ov); er.textContent = res; er.hidden = false; return; }
-      close();
+      const submitBtn = form.querySelector('.modal-actions .btn:not(.ghost)');
+      submitBtn.disabled = true;
+      const showErr = msg => { const er = $('.err', ov); er.textContent = msg; er.hidden = false; submitBtn.disabled = false; };
+      new Promise(r => r(opts.save(vals))).then(res => {
+        if (typeof res === 'string') showErr(res); else close();
+      }).catch(err => { console.error(err); showErr('Ocurrió un error inesperado.'); });
     };
     const first = form.querySelector('input,textarea,select');
     if (first) first.focus();
@@ -239,11 +248,12 @@
   }
 
   /* ---------- Router ---------- */
-  function route() {
+  function route(keepScroll) {
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/').map(decodeURIComponent);
     const app = $('#app');
     let html;
-    if (parts[0] === 'article' && parts[1]) html = viewArticle(parts[1]);
+    if (!ready) html = '<div class="wrap"><p class="empty">Cargando…</p></div>';
+    else if (parts[0] === 'article' && parts[1]) html = viewArticle(parts[1]);
     else if (parts[0] === 'all') html = viewList('Todos los artículos', [...db.articles]);
     else if (parts[0] === 'cat' && parts[1]) {
       const cat = parts[1], sub = parts[2];
@@ -254,11 +264,12 @@
       const list = db.articles.filter(a => (a.title + ' ' + a.summary + ' ' + a.body + ' ' + a.category + ' ' + a.sub).toLowerCase().includes(q));
       html = viewList('Resultados para «' + (parts[1] || '') + '»', list);
     } else html = viewHome();
+    const y = window.scrollY;
     app.innerHTML = html;
-    window.scrollTo(0, 0);
     const hs = $('#heroSearch');
     if (hs) hs.onsubmit = e => { e.preventDefault(); goSearch($('#heroInput').value); };
-    openDrawer(false);
+    if (keepScroll === true) window.scrollTo(0, y);
+    else { window.scrollTo(0, 0); openDrawer(false); }
   }
   function goSearch(q) {
     q = q.trim(); if (!q) return;
@@ -288,7 +299,7 @@
       btn.textContent = 'Iniciar sesión';
     }
   }
-  function refresh() { renderChrome(); renderMenu(); route(); }
+  function refresh() { renderChrome(); renderMenu(); route(true); }
 
   /* ---------- Acciones de administrador ---------- */
   function sectionModal(i) {
@@ -336,7 +347,7 @@
   }
 
   function siteModal() {
-    const s = db.site, c = getCred();
+    const s = db.site;
     modal({
       title: 'Textos del sitio',
       fields: [
@@ -344,13 +355,10 @@
         { name: 'heroTitle', label: 'Título principal', type: 'textarea', rows: 2, value: s.heroTitle },
         { name: 'heroText', label: 'Subtítulo', type: 'textarea', rows: 3, value: s.heroText },
         { name: 'searchPlaceholder', label: 'Texto del buscador', value: s.searchPlaceholder },
-        { name: 'footer', label: 'Pie de página', type: 'textarea', rows: 2, value: s.footer },
-        { name: 'user', label: 'Usuario administrador', value: c.user, required: true },
-        { name: 'pass', label: 'Contraseña administrador', type: 'password', value: c.pass, required: true, autocomplete: 'new-password' }
+        { name: 'footer', label: 'Pie de página', type: 'textarea', rows: 2, value: s.footer }
       ],
       save: v => {
         ['name', 'heroTitle', 'heroText', 'searchPlaceholder', 'footer'].forEach(k => s[k] = v[k]);
-        setCred({ user: v.user.trim(), pass: v.pass });
         save(); refresh();
       }
     });
@@ -415,22 +423,25 @@
       title: 'Iniciar sesión',
       saveLabel: 'Entrar',
       fields: [
-        { name: 'user', label: 'Usuario', required: true, autocomplete: 'username' },
+        { name: 'user', label: 'Correo', type: 'email', required: true, autocomplete: 'username' },
         { name: 'pass', label: 'Contraseña', type: 'password', required: true, autocomplete: 'current-password' }
       ],
       save: v => {
-        const c = getCred();
-        if (v.user.trim() === c.user && v.pass === c.pass) {
-          try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
-          refresh();
-        } else return 'Usuario o contraseña incorrectos.';
+        if (!fbOK) return 'Firebase no está configurado. Revisa firebase-config.js.';
+        return auth.signInWithEmailAndPassword(v.user.trim(), v.pass)
+          .then(() => undefined)
+          .catch(e => {
+            const bad = ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials'];
+            if (bad.includes(e.code)) return 'Correo o contraseña incorrectos.';
+            if (e.code === 'auth/invalid-email') return 'El correo no es válido.';
+            if (e.code === 'auth/too-many-requests') return 'Demasiados intentos. Espera unos minutos.';
+            if (e.code === 'auth/network-request-failed') return 'Sin conexión. Intenta de nuevo.';
+            return 'No se pudo iniciar sesión (' + e.code + ').';
+          });
       }
     });
   }
-  function logout() {
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
-    refresh();
-  }
+  function logout() { if (fbOK) auth.signOut(); }
 
   /* ---------- Eventos ---------- */
   document.addEventListener('click', e => {
@@ -468,10 +479,30 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') openDrawer(false); });
   $('#loginBtn').onclick = () => (isAdmin() ? logout() : loginModal());
   $('#topSearch').onsubmit = e => { e.preventDefault(); goSearch($('#topSearchInput').value); };
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => route());
 
   /* ---------- Inicio ---------- */
   renderChrome();
   renderMenu();
   route();
+
+  if (fbOK) {
+    // Sesión del administrador
+    auth.onAuthStateChanged(user => {
+      currentUser = user;
+      renderChrome();
+      route(true);
+    });
+    // Contenido en tiempo real: lo ven todos los visitantes
+    docRef.onSnapshot(snap => {
+      if (snap.metadata.hasPendingWrites) return; // cambio propio aún sin confirmar
+      db = snap.exists ? snap.data() : clone(defaults);
+      ready = true;
+      renderChrome(); renderMenu(); route(true);
+    }, err => {
+      console.error(err);
+      ready = true;
+      renderChrome(); renderMenu(); route(true);
+    });
+  }
 })();
