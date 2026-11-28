@@ -1,51 +1,48 @@
 # MenteWiki
 
-Wiki estática de psicología y bienestar (HTML + CSS + JavaScript, sin dependencias).
-Incluye menú lateral plegable, buscador, artículos por categoría y un modo administrador
-para editar todo desde la propia página.
+Wiki de psicología y bienestar (HTML + CSS + JavaScript) con Firebase.
 
-## Publicar en GitHub Pages
+## Archivos
 
-1. Crea un repositorio nuevo en GitHub y sube `index.html`, `styles.css`, `app.js` y este `README.md`.
-2. Ve a **Settings → Pages**.
-3. En **Source** elige **Deploy from a branch**, rama `main`, carpeta `/ (root)`.
-4. Guarda. En uno o dos minutos tu sitio estará en `https://TU-USUARIO.github.io/NOMBRE-DEL-REPO/`.
+- `index.html`: estructura de la página.
+- `styles.css`: estilos.
+- `app.js`: lógica de la wiki.
+- `firebase-config.js`: configuración de tu proyecto de Firebase.
+- `firestore.rules`: reglas de seguridad (se pegan en la consola de Firebase, no se suben a GitHub).
 
-Para probarlo en local basta con abrir `index.html` en el navegador.
+## Roles
 
-## Modo administrador
+| Rol | Puede |
+|---|---|
+| Usuario | Comentar, tener perfil (foto, descripción), borrar sus comentarios |
+| Moderador | Lo anterior + publicar artículos, editar/borrar los suyos, borrar cualquier comentario |
+| Administrador | Todo: personalizar el sitio, fijar artículos en la portada, subir imágenes, editar cualquier artículo, cambiar roles |
 
-- Pulsa **Iniciar sesión** (arriba a la derecha).
-- Usuario: `admin` · Contraseña: `admin`
-- Podrás:
-  - **Publicar, editar y eliminar artículos** (con botones para insertar viñetas, subtítulos y negritas).
-  - **Añadir, editar, reordenar y eliminar secciones** de la página de inicio, con texto y viñetas.
-  - **Editar los textos del sitio**: nombre, título principal, subtítulo, buscador y pie de página.
-  - **Editar el menú**: enlaces rápidos, categorías y subcategorías.
-  - **Exportar / importar** un respaldo en JSON y **restablecer** el contenido de ejemplo.
-- Dentro de "Textos del sitio" puedes cambiar el usuario y la contraseña.
+La cuenta con el UID indicado en `app.js` (`SUPER_UID`) y en las reglas es siempre administradora y no se puede degradar.
 
-### Formato de los artículos
+## Configuración de Firebase
+
+1. **Authentication → Método de acceso**: activa Correo/contraseña.
+2. **Firestore Database**: crea la base de datos.
+3. **Firestore → Reglas**: pega el contenido de `firestore.rules` y pulsa Publicar.
+4. **Authentication → Configuración → Dominios autorizados**: agrega `TU-USUARIO.github.io`.
+5. Pega tu `firebaseConfig` en `firebase-config.js`.
+
+## Uso
+
+- Cualquier visitante puede registrarse (botón **Registrarse**) y comentar.
+- Como administrador, en la barra amarilla tienes: **+ Artículo**, **+ Sección**, **Apariencia e imágenes** (imagen de portada, logotipo, colores, altura), **Textos**, **Menú**, **Usuarios** (cambiar roles) y **Exportar** (respaldo JSON).
+- Para fijar artículos en la portada: **Fijar artículo** en la sección Destacados, o el botón en el propio artículo. Se pueden mover con ◀ ▶ y quitar con ✕ (máximo 5).
+- Las imágenes se guardan dentro de Firestore (reducidas automáticamente), así que no necesitas Firebase Storage.
+
+## Formato de los artículos
 
 ```
 ## Subtítulo
-Un párrafo normal con **negritas**.
+Un párrafo con **negritas** y un [enlace](https://ejemplo.com).
 
 - Primera viñeta
 - Segunda viñeta
+
+![Pie de foto](img:ID)   <- se inserta con el botón 🖼 Imagen
 ```
-
-## Limitaciones importantes (léelas)
-
-GitHub Pages solo sirve archivos estáticos, no tiene servidor ni base de datos. Por eso:
-
-- **Los cambios se guardan en el navegador (localStorage)** de quien edita. Son permanentes en ese
-  navegador, pero **los demás visitantes no los ven**, y si borras los datos del navegador se pierden.
-- Para pasar tus cambios a otro equipo o dejarlos como contenido oficial, usa **Exportar** y
-  **Importar**, o copia el contenido a la constante `defaults` de `app.js` y vuelve a subirlo.
-- El login `admin / admin` es **solo de interfaz**: cualquiera que lea el código puede ver la contraseña.
-  No guardes información sensible.
-
-Si quieres que los cambios sean compartidos por todos los visitantes con un login seguro, necesitas un
-backend (por ejemplo Firebase, Supabase o un servidor propio). El código está organizado para poder
-sustituir las funciones `load()` y `save()` de `app.js` por llamadas a una API.
