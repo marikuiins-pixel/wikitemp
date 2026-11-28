@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MenteWiki · Enciclopedia de psicología y bienestar</title>
-  <meta name="description" content="Wiki de psicología con artículos, recursos y directorio.">
+  <title>MenteWiki · Wiki de psicología y bienestar</title>
+  <meta name="description" content="Wiki de psicología con artículos, recursos y perfiles de autores.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -13,11 +16,11 @@
     <button id="menuBtn" class="icon-btn" aria-label="Abrir menú" aria-expanded="false">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
     </button>
-    <a class="brand" href="#/"><span class="logo-mark">◆</span><span id="brandName">MenteWiki</span></a>
+    <a class="brand" id="brandTop" href="#/"></a>
     <form id="topSearch" class="top-search" role="search">
       <input type="search" id="topSearchInput" placeholder="Buscar artículos…" aria-label="Buscar">
     </form>
-    <button id="loginBtn" class="btn small">Iniciar sesión</button>
+    <div id="authArea" class="auth-area"></div>
   </header>
 
   <div id="adminBar" class="admin-bar" hidden></div>
@@ -25,7 +28,7 @@
   <div id="overlay" class="overlay" hidden></div>
   <aside id="drawer" class="drawer" aria-hidden="true">
     <div class="drawer-head">
-      <a class="brand dark" href="#/"><span class="logo-mark">◆</span><span id="drawerBrand">MenteWiki</span></a>
+      <a class="brand dark" id="brandDrawer" href="#/"></a>
       <button id="closeMenu" class="icon-btn" aria-label="Cerrar menú">✕</button>
     </div>
     <nav id="menu"></nav>
@@ -38,6 +41,7 @@
   </footer>
 
   <div id="modalRoot"></div>
+
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
