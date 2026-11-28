@@ -49,7 +49,7 @@ img{max-width:100%}
 .link-btn:hover{text-decoration:underline}
 .danger-text{color:#b3261e!important}
 
-/* Menú de usuario */
+/* Menuuú de usuario */
 .usermenu{position:relative}
 .usermenu-btn{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.12);border:0;color:#fff;font:inherit;font-weight:600;font-size:.9rem;padding:4px 12px 4px 4px;border-radius:999px;cursor:pointer}
 .usermenu-btn:hover{background:rgba(255,255,255,.2)}
