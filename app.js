@@ -1,4 +1,4 @@
-/* MenteWiiiki — wiki con Firebase (Authentication + Firestore)
+/* MenteWiiiiiki — wiki con Firebase (Authentication + Firestore)
    Roles: usuario, moderador, administrador.
    Colecciones: site/main, users, articles, comments, images, pdfs. */
 (function () {
