@@ -292,3 +292,26 @@ a.av.big{color:#fff}
   .imgfield{flex-direction:column;align-items:flex-start}
   .admin-bar{position:static}
 }
+
+
+/* ---------- Insignias ---------- */
+.badges{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;vertical-align:middle}
+.badges.big{margin:0 0 12px}
+.ubadge{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:.74rem;font-weight:600;line-height:1.2;padding:3px 10px;border-radius:999px;color:var(--bc);background:color-mix(in srgb,var(--bc) 12%,#fff);border:1px solid color-mix(in srgb,var(--bc) 35%,#fff);white-space:nowrap}
+.ubadge .be{font-size:.9em}
+.badges.big .ubadge{font-size:.82rem;padding:4px 12px}
+button.ubadge.pick{cursor:pointer}
+button.ubadge.pick:hover{background:color-mix(in srgb,var(--bc) 22%,#fff)}
+.author-box .ab-line{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.badgeedit{display:flex;flex-direction:column;gap:10px}
+.be-cur{display:flex;flex-wrap:wrap;gap:8px;min-height:34px;align-items:center;padding:10px;border:1.5px dashed var(--line);border-radius:12px;background:var(--soft2)}
+.be-label{font-size:.78rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.be-presets{display:flex;flex-wrap:wrap;gap:8px}
+.be-custom{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.field .be-custom input.be-e{width:70px;text-align:center;font-size:1.1rem}
+.field .be-custom input.be-t{flex:1;min-width:150px;width:auto}
+.field .be-custom input[type=color]{width:46px;height:40px}
+.be-x{background:none;border:0;color:inherit;cursor:pointer;font-size:1rem;line-height:1;padding:0 0 0 2px;opacity:.7}
+.be-x:hover{opacity:1}
+.be-msg{color:#b3261e;min-height:1em}
+.table td .badges{margin-right:10px;margin-bottom:2px}

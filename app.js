@@ -9,6 +9,19 @@
   const MAX_IMG = 900000;     // tamaño máximo (caracteres) de una imagen guardada
   const MAX_AVATAR = 55000;
   const MAX_FEATURED = 5;
+  const BADGE_MAX = 5;
+  const BADGE_PRESETS = [
+    { e: '✅', t: 'Autor verificado', c: '#1d9bf0' },
+    { e: '⭐', t: 'Poster famoso', c: '#d98a04' },
+    { e: '🎓', t: 'Experto', c: '#7c3aed' },
+    { e: '🧠', t: 'Colaborador estrella', c: '#e8305f' },
+    { e: '🤝', t: 'Colaborador', c: '#059669' },
+    { e: '👑', t: 'Fundador', c: '#b45309' },
+    { e: '🔥', t: 'Muy activo', c: '#ea580c' },
+    { e: '💬', t: 'Comentarista destacado', c: '#0891b2' },
+    { e: '🏅', t: 'Veterano', c: '#6b7280' },
+    { e: '🌱', t: 'Miembro nuevo', c: '#65a30d' }
+  ];
 
   const fbOK = typeof firebase !== 'undefined' && typeof firebaseConfig !== 'undefined'
     && !!firebaseConfig.apiKey && !/PEGA/i.test(firebaseConfig.apiKey);
@@ -87,6 +100,8 @@
   const isAdmin = () => myRole() === 'admin';
   const isStaff = () => myRole() === 'admin' || myRole() === 'moderator';
   const canEdit = a => isAdmin() || (isStaff() && a.authorUid === (authUser && authUser.uid));
+  // Solo un administrador da insignias; las de la cuenta principal solo las edita ella misma
+  const canBadge = id => isAdmin() && (id !== SUPER_UID || (authUser && authUser.uid === SUPER_UID));
 
   /* ---------- Utilidades ---------- */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -209,13 +224,18 @@
         const av = $('.av', el); if (av) av.innerHTML = avatarInner(p);
         $$('.nm', el).forEach(n => { n.textContent = p.displayName; });
         const rb = $('.role', el); if (rb) { const r = roleOf(p); rb.textContent = ROLE_LABEL[r]; rb.className = 'role r-' + r; }
+        const bx = $('.badges', el); if (bx) bx.innerHTML = badgesHTML(p.badges);
         const bio = $('.bio', el); if (bio) bio.textContent = p.bio || '';
       });
     });
   }
+  function cleanBadges(a) { return (Array.isArray(a) ? a : []).filter(b => b && typeof b.t === 'string').slice(0, BADGE_MAX); }
+  function badgesHTML(a) {
+    return cleanBadges(a).map(b => `<span class="ubadge" style="--bc:${hex(b.c) ? b.c : '#6a4fd8'}" title="${esc(b.t)}">${b.e ? `<span class="be">${esc(b.e)}</span>` : ''}${esc(b.t)}</span>`).join('');
+  }
   function userChip(id, name, opts) {
     opts = opts || {};
-    return `<a class="uchip" href="#/user/${esc(id)}" data-user="${esc(id)}"><span class="av">${esc(initial(name))}</span><span class="nm">${esc(name || 'Usuario')}</span>${opts.badge ? '<span class="role r-user">Usuario</span>' : ''}</a>`;
+    return `<a class="uchip" href="#/user/${esc(id)}" data-user="${esc(id)}"><span class="av">${esc(initial(name))}</span><span class="nm">${esc(name || 'Usuario')}</span>${opts.badge ? '<span class="role r-user">Usuario</span><span class="badges"></span>' : ''}</a>`;
   }
 
   /* ---------- Modal ---------- */
@@ -232,6 +252,15 @@
         case 'select': input = `<select name="${f.name}">${f.options.map(o => { const val = typeof o === 'object' ? o.value : o, lab = typeof o === 'object' ? o.label : o; return `<option value="${esc(val)}" ${val === f.value ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`; break;
         case 'check': input = `<label class="check"><input type="checkbox" name="${f.name}" ${f.value ? 'checked' : ''}> ${esc(f.checkLabel || '')}</label>`; break;
         case 'color': input = `<input type="color" name="${f.name}" value="${v}">`; break;
+        case 'badges':
+          input = `<div class="badgeedit" data-f="${f.name}"><div class="be-cur"></div>
+            <div class="be-label">Predeterminadas (clic para añadir)</div>
+            <div class="be-presets">${BADGE_PRESETS.map((p, i) => `<button type="button" class="ubadge pick" style="--bc:${p.c}" data-preset="${i}">${p.e} ${esc(p.t)}</button>`).join('')}</div>
+            <div class="be-label">Personalizada: elige emoji, texto y color</div>
+            <div class="be-custom"><input class="be-e" maxlength="8" placeholder="😀" aria-label="Emoji"><input class="be-t" maxlength="24" placeholder="Texto de la insignia" aria-label="Texto"><input type="color" class="be-c" value="#6a4fd8" aria-label="Color"><button type="button" class="btn small" data-be-add>Añadir</button></div>
+            <div class="hint be-msg"></div>
+            <input type="hidden" name="${f.name}" value="${esc(JSON.stringify(cleanBadges(f.value)))}"></div>`;
+          break;
         case 'image': case 'avatar':
           input = `<div class="imgfield" data-f="${f.name}"><div class="imgprev ${f.type === 'avatar' ? 'round' : ''}"></div><div class="imgbtns"><button type="button" class="btn small ghost" data-pick>Elegir imagen</button><button type="button" class="btn small danger" data-clear>Quitar</button><span class="imgstat"></span></div><input type="file" accept="image/*" hidden><input type="hidden" name="${f.name}" value="${v}"></div>`;
           break;
@@ -271,6 +300,41 @@
         } catch (e) { stat.textContent = errMsg(e, 'No se pudo subir la imagen.'); }
         busy--; file.value = '';
       };
+    });
+
+    // Editor de insignias
+    $$('.badgeedit', ov).forEach(box => {
+      const hid = $('input[type=hidden]', box), cur = $('.be-cur', box), msg = $('.be-msg', box);
+      let list = [];
+      try { list = cleanBadges(JSON.parse(hid.value || '[]')); } catch (e) { /* vacío */ }
+      const draw = () => {
+        hid.value = JSON.stringify(list);
+        cur.innerHTML = list.length
+          ? list.map((b, i) => `<span class="ubadge" style="--bc:${hex(b.c) ? b.c : '#6a4fd8'}">${esc(b.e)} ${esc(b.t)}<button type="button" class="be-x" data-rm="${i}" aria-label="Quitar">×</button></span>`).join('')
+          : '<span class="muted small">Sin insignias</span>';
+      };
+      const add = b => {
+        const t = b.t.trim();
+        if (!t) { msg.textContent = 'Escribe un texto para la insignia.'; return false; }
+        if (list.length >= BADGE_MAX) { msg.textContent = 'Máximo ' + BADGE_MAX + ' insignias por usuario.'; return false; }
+        if (list.some(x => x.t.toLowerCase() === t.toLowerCase())) { msg.textContent = 'Esa insignia ya está asignada.'; return false; }
+        msg.textContent = '';
+        list.push({ e: b.e.trim(), t: t.slice(0, 24), c: hex(b.c) ? b.c : '#6a4fd8' });
+        draw();
+        return true;
+      };
+      box.addEventListener('click', e => {
+        const p = e.target.closest('[data-preset]');
+        if (p) { const pr = BADGE_PRESETS[+p.dataset.preset]; add({ e: pr.e, t: pr.t, c: pr.c }); return; }
+        const r = e.target.closest('[data-rm]');
+        if (r) { list.splice(+r.dataset.rm, 1); msg.textContent = ''; draw(); return; }
+        if (e.target.closest('[data-be-add]')) {
+          if (add({ e: $('.be-e', box).value, t: $('.be-t', box).value, c: $('.be-c', box).value })) { $('.be-e', box).value = ''; $('.be-t', box).value = ''; }
+        }
+      });
+      $('.be-t', box).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-be-add]', box).click(); } });
+      $('.be-e', box).addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+      draw();
     });
 
     // Barra de formato del contenido
@@ -349,7 +413,7 @@
         <div class="um-head"><strong>${esc(p.displayName)}</strong><span class="role r-${r}">${ROLE_LABEL[r]}</span></div>
         <a href="#/user/${esc(authUser.uid)}">Mi perfil</a>
         <button data-act="edit-profile">Editar perfil</button>
-        ${isAdmin() ? '<a href="#/users">Gestionar usuarios</a>' : ''}
+        ${isAdmin() ? '<a href="#/users">Usuarios e insignias</a>' : ''}
         <button data-act="logout">Cerrar sesión</button>
       </div></div>`;
   }
@@ -370,7 +434,7 @@
         <button class="btn ghost" data-act="edit-look">Apariencia e imágenes</button>
         <button class="btn ghost" data-act="edit-site">Textos</button>
         <button class="btn ghost" data-act="edit-menu">Menú</button>
-        <a class="btn ghost" href="#/users">Usuarios</a>
+        <a class="btn ghost" href="#/users">Usuarios e insignias</a>
         <button class="btn ghost" data-act="export">Exportar</button>` : '');
     } else { bar.hidden = true; bar.innerHTML = ''; }
     hydrate($('.topbar'));
@@ -510,7 +574,7 @@
       <div class="author-box" data-user="${esc(a.authorUid)}">
         <a class="av big" href="#/user/${esc(a.authorUid)}">${esc(initial(a.authorName))}</a>
         <div><span class="muted small">Escrito por</span>
-          <div><a class="nm" href="#/user/${esc(a.authorUid)}">${esc(a.authorName || 'Usuario')}</a> <span class="role r-user">Usuario</span></div>
+          <div class="ab-line"><a class="nm" href="#/user/${esc(a.authorUid)}">${esc(a.authorName || 'Usuario')}</a> <span class="role r-user">Usuario</span><span class="badges"></span></div>
           <p class="bio"></p></div>
       </div>
       <section class="comments" id="comments">
@@ -539,6 +603,7 @@
           <span class="av xl">${avatarInner(p)}</span>
           <div class="profile-info">
             <h1>${esc(p.displayName)} <span class="role r-${r}">${ROLE_LABEL[r]}</span></h1>
+            ${cleanBadges(p.badges).length ? `<div class="badges big">${badgesHTML(p.badges)}</div>` : ''}
             <p class="bio-text">${p.bio ? esc(p.bio) : '<span class="muted">Este usuario aún no ha escrito una descripción.</span>'}</p>
             <div class="stats">
               <div><b>${mine.length}</b><span>Publicaciones</span></div>
@@ -548,6 +613,7 @@
             <div class="inline-tools">
               ${own ? '<button class="btn small" data-act="edit-profile">Editar perfil</button>' : ''}
               ${(isAdmin() && !own && id !== SUPER_UID) ? `<button class="btn small ghost" data-act="set-role" data-id="${esc(id)}">Cambiar rol</button>` : ''}
+              ${canBadge(id) ? `<button class="btn small ghost" data-act="edit-badges" data-id="${esc(id)}">Insignias</button>` : ''}
             </div>
           </div>
         </div>
@@ -569,17 +635,17 @@
       const n = articles.filter(a => a.authorUid === u.uid).length;
       return `<tr>
         <td><a class="uchip" href="#/user/${esc(u.uid)}"><span class="av">${avatarInner(u)}</span><span class="nm">${esc(u.displayName)}</span></a></td>
+        <td><div class="badges">${badgesHTML(u.badges)}</div>${canBadge(u.uid) ? `<button class="link-btn small" data-act="edit-badges" data-id="${esc(u.uid)}">${cleanBadges(u.badges).length ? 'Editar' : '+ Añadir'}</button>` : ''}</td>
         <td class="hide-sm">${n}</td>
-        <td class="hide-sm">${u.ts ? fmtDate(u.ts) : '—'}</td>
         <td><select data-role-uid="${esc(u.uid)}" ${u.uid === SUPER_UID ? 'disabled' : ''}>
           ${['user', 'moderator', 'admin'].map(x => `<option value="${x}" ${x === r ? 'selected' : ''}>${ROLE_LABEL[x]}</option>`).join('')}
         </select></td></tr>`;
     }).join('');
     return `<div class="wrap">
       <div class="crumbs"><a href="#/">Inicio</a> › Usuarios</div>
-      <div class="section-title"><h1>Gestionar usuarios</h1></div>
-      <p class="muted">Los moderadores pueden publicar y editar sus propios artículos y borrar comentarios. Los administradores pueden además personalizar todo el sitio y cambiar roles. La cuenta principal no se puede modificar.</p>
-      <div class="table-wrap"><table class="table"><thead><tr><th>Usuario</th><th class="hide-sm">Publicaciones</th><th class="hide-sm">Registro</th><th>Rol</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="section-title"><h1>Usuarios e insignias</h1></div>
+      <p class="muted">Los moderadores pueden publicar y editar sus propios artículos y borrar comentarios. Los administradores pueden además personalizar todo el sitio, cambiar roles y dar insignias. El rol de la cuenta principal no se puede modificar. Solo aparecen quienes ya han iniciado sesión al menos una vez.</p>
+      <div class="table-wrap"><table class="table"><thead><tr><th>Usuario</th><th>Insignias</th><th class="hide-sm">Publicaciones</th><th>Rol</th></tr></thead><tbody>${rows}</tbody></table></div>
     </div>`;
   }
 
@@ -757,6 +823,21 @@
       });
     });
   }
+  function badgesModal(id) {
+    if (!canBadge(id)) return;
+    getUser(id).then(p => {
+      if (!p) return;
+      modal({
+        title: 'Insignias de ' + p.displayName,
+        fields: [{ name: 'badges', label: 'Insignias', type: 'badges', value: p.badges || [], hint: 'Se muestran junto al nombre en el perfil, los artículos y los comentarios (máximo ' + BADGE_MAX + ').' }],
+        save: v => {
+          let arr = [];
+          try { arr = cleanBadges(JSON.parse(v.badges)); } catch (e) { return 'No se pudo leer la lista de insignias.'; }
+          return col('users').doc(id).update({ badges: arr }).then(() => { delete userCache[id]; toast('Insignias actualizadas'); route(true); });
+        }
+      });
+    });
+  }
   function setRole(id, role) {
     if (id === SUPER_UID) return Promise.resolve();
     return col('users').doc(id).update({ role }).then(() => { delete userCache[id]; toast('Rol actualizado'); });
@@ -777,7 +858,7 @@
       { name: 'category', label: 'Categoría', type: 'select', options: cats, value: cur.category },
       { name: 'sub', label: 'Subcategoría (opcional)', value: cur.sub, hint: 'Escríbela igual que en el menú para que aparezca ahí.' },
       { name: 'summary', label: 'Resumen', type: 'textarea', rows: 2, value: cur.summary },
-      { name: 'body', label: 'Contenido', type: 'textarea', rows: 12, value: cur.body, tools: true, hint: 'Usa ## para subtítulos, "- " para viñetas, **texto** para negritas y [texto](https://…) para enlaces.' }
+      { name: 'body', label: 'Contenido', type: 'textarea', rows: 12, value: cur.body, tools: true, hint: 'Usa ## para subtítulos, "- " para viñetas, **texto** para negritas y [texto](https://…) para enlaces. El botón 🖼 inserta imágenes.' }
     ];
     if (isAdmin()) fields.push({ name: 'pin', label: 'Portada', type: 'check', checkLabel: 'Fijar en la portada', value: a ? site.featured.includes(a.id) : false });
     modal({
@@ -936,6 +1017,7 @@
       case 'toggle-um': { const pop = $('.um-pop'); if (pop) pop.hidden = !pop.hidden; break; }
       case 'edit-profile': profileModal(); break;
       case 'set-role': if (isAdmin()) roleModal(id); break;
+      case 'edit-badges': badgesModal(id); break;
       case 'tab': $$('.tab').forEach(t => t.classList.toggle('active', t === b)); $$('.tabpanel').forEach(p => { p.hidden = p.id !== b.dataset.tab; }); break;
       case 'del-comment': if (confirm('¿Eliminar este comentario?')) col('comments').doc(id).delete().catch(fail); break;
       case 'new-article': articleModal(null); break;
