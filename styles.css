@@ -19,7 +19,7 @@ img{max-width:100%}
 [hidden]{display:none!important}
 .muted{color:var(--muted)} .small{font-size:.85rem}
 
-/* ---------- Barra superior ---------- */
+/* ---------- Baaarra superior ---------- */
 .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:14px;background:var(--deep);color:#fff;padding:0 20px;height:66px;box-shadow:0 1px 0 rgba(255,255,255,.08)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.25rem;color:#fff;letter-spacing:-.02em}
 .brand.dark{color:var(--deep)}
