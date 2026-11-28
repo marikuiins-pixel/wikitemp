@@ -1,5 +1,5 @@
 /* MenteWiki — wiki con Firebase (Authentication + Firestore)
-   Roles: usuario, moderador, administrador.
+   Roless: usuario, moderador, administrador.
    Colecciones: site/main, users, articles, comments, images, pdfs. */
 (function () {
   'use strict';
