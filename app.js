@@ -1,6 +1,6 @@
 /* MenteWiki — wiki con Firebase (Authentication + Firestore)
-   Roles: usuaaario, moderador, administrador.
-   Colecciones: site/main, users, articles, comments, images. */
+   Roles: usuario, moderador, administrador.
+   Colecciones: site/main, users, articles, comments, images, pdfs. */
 (function () {
   'use strict';
 
@@ -8,6 +8,8 @@
   const ROLE_LABEL = { admin: 'Administrador', moderator: 'Moderador', user: 'Usuario' };
   const MAX_IMG = 900000;     // tamaño máximo (caracteres) de una imagen guardada
   const MAX_AVATAR = 55000;
+  const MAX_PDF = 5 * 1024 * 1024;  // tamaño máximo de un PDF subido (5 MB). Para más, usa un enlace.
+  const PDF_CHUNK = 800000;         // caracteres base64 por documento de Firestore (múltiplo de 4, límite de Firestore ~1 MB)
   const MAX_FEATURED = 5;
   const BADGE_MAX = 5;
   const BADGE_PRESETS = [
@@ -122,6 +124,13 @@
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   }
+  // Devuelve el ID de 11 caracteres de un enlace de YouTube (watch, youtu.be, shorts, embed, live) o null
+  function ytId(url) {
+    const m = String(url || '').trim().match(/^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})(?![\w-])/i);
+    return m ? m[1] : null;
+  }
+  const ytEmbed = id => `<div class="yt-wrap"><iframe src="https://www.youtube-nocookie.com/embed/${esc(id)}" title="Video de YouTube" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>`;
+
   function renderBody(text) {
     let html = '', inList = false;
     const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
@@ -134,6 +143,7 @@
           ? `<figure><img data-img="${esc(m[3])}" alt="${esc(m[1])}">${m[1] ? `<figcaption>${esc(m[1])}</figcaption>` : ''}</figure>`
           : `<figure><img src="${esc(m[2])}" alt="${esc(m[1])}" loading="lazy">${m[1] ? `<figcaption>${esc(m[1])}</figcaption>` : ''}</figure>`;
       }
+      else if (ytId(l) && /^https?:\/\/\S+$/.test(l.trim())) { closeList(); html += ytEmbed(ytId(l)); }
       else if (/^###\s+/.test(l)) { closeList(); html += '<h3>' + inline(l.replace(/^###\s+/, '')) + '</h3>'; }
       else if (/^##\s+/.test(l)) { closeList(); html += '<h2>' + inline(l.replace(/^##\s+/, '')) + '</h2>'; }
       else if (/^[-•*]\s+/.test(l)) { if (!inList) { html += '<ul>'; inList = true; } html += '<li>' + inline(l.replace(/^[-•*]\s+/, '')) + '</li>'; }
@@ -155,6 +165,10 @@
     if (e && e.code === 'permission-denied') return 'No tienes permiso para hacer esto (o las reglas de Firestore no están actualizadas).';
     if (e && e.message === 'big') return 'La imagen es demasiado grande. Prueba con otra más pequeña.';
     if (e && e.message === 'img') return 'No se pudo leer la imagen.';
+    if (e && e.message === 'pdfbig') return 'El PDF pesa más de 5 MB. Súbelo a Google Drive o Dropbox y pega el enlace.';
+    if (e && e.message === 'pdftype') return 'El archivo no es un PDF válido.';
+    if (e && e.message === 'pdfread') return 'No se pudo leer el archivo PDF.';
+    if (e && e.message === 'pdfmissing') return 'Faltan partes del PDF en la base de datos.';
     return fallback || 'No se pudo completar la acción. Revisa tu conexión.';
   }
   const fail = e => { console.error(e); alert(errMsg(e)); };
@@ -201,6 +215,119 @@
         .catch(() => '');
     }
     return imgCache[id];
+  }
+  /* ---------- PDF (subido a Firestore en trozos, o enlace externo) ---------- */
+  const pdfCache = {};
+  const PDF_LINK_RE = /^(https:\/\/\S+|(?!\/)(?!.*\.\.)[A-Za-z0-9_.\/%-]+\.pdf)$/i;
+  const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace(/\.0$/, '') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  const pdfHref = h => PDF_LINK_RE.test(h || '') ? h : '#/';
+
+  function normalizePdfLink(raw) {
+    const url = String(raw || '').trim();
+    if (!PDF_LINK_RE.test(url) || url.length > 1000) return null;
+    let name = '';
+    try { name = decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() || ''); } catch (e) { /* nombre por defecto */ }
+    if (!/\.pdf$/i.test(name)) name = 'Documento PDF';
+    return { kind: 'link', url, name: name.slice(0, 200) };
+  }
+  // Convierte enlaces de Google Drive / Dropbox en enlaces para ver y descargar
+  function pdfLinkInfo(url) {
+    const g = url.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)/i) || url.match(/^https:\/\/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]+)/i);
+    if (g) return { open: `https://drive.google.com/file/d/${g[1]}/view`, embed: `https://drive.google.com/file/d/${g[1]}/preview`, download: `https://drive.google.com/uc?export=download&id=${g[1]}` };
+    if (/^https:\/\/(www\.)?dropbox\.com\//i.test(url)) {
+      const dl = /([?&])dl=\d/.test(url) ? url.replace(/([?&])dl=\d/, '$1dl=1') : url + (url.includes('?') ? '&' : '?') + 'dl=1';
+      return { open: url, embed: '', download: dl };
+    }
+    return { open: url, embed: url, download: '' };
+  }
+
+  async function uploadPdf(file, onProgress) {
+    if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') throw new Error('pdftype');
+    if (file.size > MAX_PDF) throw new Error('pdfbig');
+    const b64 = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result).split(',')[1] || '');
+      r.onerror = () => rej(new Error('pdfread'));
+      r.readAsDataURL(file);
+    });
+    if (!b64.startsWith('JVBER')) throw new Error('pdftype'); // "%PDF" en base64
+    const fid = uid(), n = Math.ceil(b64.length / PDF_CHUNK), now = Date.now();
+    const meta = { kind: 'file', fid, name: file.name.slice(0, 200), size: file.size, chunks: n };
+    try {
+      for (let i = 0; i < n; i++) {
+        if (onProgress) onProgress(i + 1, n);
+        await col('pdfs').doc(fid + '_' + i).set({ fid, i, data: b64.slice(i * PDF_CHUNK, (i + 1) * PDF_CHUNK), uid: authUser.uid, ts: now });
+      }
+    } catch (e) { await deletePdfFile(meta); throw e; }
+    return meta;
+  }
+  function deletePdfFile(p) {
+    if (!p || p.kind !== 'file' || !p.fid) return Promise.resolve();
+    return Promise.all(Array.from({ length: p.chunks || 0 }, (_, i) => col('pdfs').doc(p.fid + '_' + i).delete().catch(() => {})));
+  }
+  // Reúne los trozos y devuelve una URL blob del PDF (en caché)
+  function getPdfUrl(p) {
+    if (!pdfCache[p.fid]) {
+      pdfCache[p.fid] = Promise.all(Array.from({ length: p.chunks }, (_, i) => col('pdfs').doc(p.fid + '_' + i).get()))
+        .then(snaps => {
+          const parts = snaps.map(sn => {
+            if (!sn.exists) throw new Error('pdfmissing');
+            const bin = atob(sn.data().data), u = new Uint8Array(bin.length);
+            for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+            return u;
+          });
+          return URL.createObjectURL(new Blob(parts, { type: 'application/pdf' }));
+        })
+        .catch(e => { delete pdfCache[p.fid]; throw e; });
+    }
+    return pdfCache[p.fid];
+  }
+  async function togglePdf(id, btn) {
+    const a = articles.find(x => x.id === id);
+    if (!a || !a.pdf) return;
+    const view = $('.pdf-viewer', btn.closest('.pdf-box'));
+    if (!view.hidden) { view.hidden = true; view.innerHTML = ''; btn.textContent = 'Ver aquí'; return; }
+    const p = a.pdf;
+    let src;
+    if (p.kind === 'file') {
+      btn.disabled = true; btn.textContent = 'Cargando…';
+      try { src = await getPdfUrl(p); }
+      catch (e) { console.error(e); btn.disabled = false; btn.textContent = 'Ver aquí'; alert(errMsg(e, 'No se pudo cargar el PDF.')); return; }
+      btn.disabled = false;
+    } else src = pdfLinkInfo(pdfHref(p.url)).embed;
+    if (!src) return;
+    view.innerHTML = `<iframe class="pdf-frame" src="${esc(src)}" title="${esc(p.name || 'PDF')}"></iframe><p class="muted small pdf-note">¿No se ve el documento? Usa el botón de descarga o ábrelo en otra pestaña.</p>`;
+    view.hidden = false; btn.textContent = 'Ocultar';
+  }
+  async function downloadPdf(id, btn) {
+    const a = articles.find(x => x.id === id);
+    if (!a || !a.pdf || a.pdf.kind !== 'file') return;
+    const txt = btn.textContent; btn.disabled = true; btn.textContent = 'Preparando…';
+    try {
+      const url = await getPdfUrl(a.pdf);
+      const an = document.createElement('a');
+      an.href = url; an.download = a.pdf.name || 'documento.pdf';
+      document.body.appendChild(an); an.click(); an.remove();
+    } catch (e) { console.error(e); alert(errMsg(e, 'No se pudo descargar el PDF.')); }
+    btn.disabled = false; btn.textContent = txt;
+  }
+  function pdfBlock(a) {
+    const p = a.pdf;
+    if (!p) return '';
+    let actions, meta;
+    if (p.kind === 'file' && p.fid && p.chunks) {
+      meta = 'PDF · ' + fmtSize(p.size || 0);
+      actions = `<button class="btn small" data-act="pdf-view" data-id="${esc(a.id)}">Ver aquí</button><button class="btn small ghost" data-act="pdf-dl" data-id="${esc(a.id)}">⬇ Descargar</button>`;
+    } else if (p.kind === 'link' && PDF_LINK_RE.test(p.url || '')) {
+      const info = pdfLinkInfo(p.url);
+      meta = 'PDF · enlace externo';
+      actions = (info.embed ? `<button class="btn small" data-act="pdf-view" data-id="${esc(a.id)}">Ver aquí</button>` : '')
+        + `<a class="btn small ghost" href="${esc(info.open)}" target="_blank" rel="noopener noreferrer">Abrir PDF ↗</a>`
+        + (info.download ? `<a class="btn small ghost" href="${esc(info.download)}" target="_blank" rel="noopener noreferrer">⬇ Descargar</a>` : '');
+    } else return '';
+    return `<section class="pdf-box"><div class="pdf-head"><span class="pdf-ico" aria-hidden="true">📄</span>
+      <div class="pdf-info"><strong>${esc(p.name || 'Documento PDF')}</strong><span class="muted small">${meta}</span></div>
+      <div class="pdf-actions">${actions}</div></div><div class="pdf-viewer" hidden></div></section>`;
   }
   function getUser(id) {
     if (!id) return Promise.resolve(null);
@@ -261,6 +388,13 @@
             <div class="hint be-msg"></div>
             <input type="hidden" name="${f.name}" value="${esc(JSON.stringify(cleanBadges(f.value)))}"></div>`;
           break;
+        case 'pdf':
+          input = `<div class="pdffield" data-f="${f.name}"><div class="pdfcur"></div>
+            <div class="imgbtns"><button type="button" class="btn small ghost" data-pdfpick>📄 Subir PDF</button><button type="button" class="btn small danger" data-pdfclear>Quitar</button><span class="imgstat"></span></div>
+            <input type="file" accept="application/pdf,.pdf" hidden>
+            <div class="pdf-or">o pega el enlace a un PDF</div>
+            <input type="text" class="pdf-url" inputmode="url" maxlength="1000" placeholder="https://drive.google.com/… · https://…/archivo.pdf · pdfs/archivo.pdf"></div>`;
+          break;
         case 'image': case 'avatar':
           input = `<div class="imgfield" data-f="${f.name}"><div class="imgprev ${f.type === 'avatar' ? 'round' : ''}"></div><div class="imgbtns"><button type="button" class="btn small ghost" data-pick>Elegir imagen</button><button type="button" class="btn small danger" data-clear>Quitar</button><span class="imgstat"></span></div><input type="file" accept="image/*" hidden><input type="hidden" name="${f.name}" value="${v}"></div>`;
           break;
@@ -300,6 +434,31 @@
         } catch (e) { stat.textContent = errMsg(e, 'No se pudo subir la imagen.'); }
         busy--; file.value = '';
       };
+    });
+
+    // Campos de PDF
+    $$('.pdffield', ov).forEach(box => {
+      const f = opts.fields.find(x => x.name === box.dataset.f);
+      const file = $('input[type=file]', box), url = $('.pdf-url', box), cur = $('.pdfcur', box), stat = $('.imgstat', box);
+      const st = { keep: f.value || null, file: null };
+      if (st.keep && st.keep.kind === 'link') { url.value = st.keep.url || ''; st.keep = null; }
+      const draw = () => {
+        cur.textContent = st.file ? '📄 Nuevo: ' + st.file.name + ' (' + fmtSize(st.file.size) + ')'
+          : (url.value.trim() ? '🔗 Se usará el enlace de abajo' : (st.keep ? '📄 Actual: ' + st.keep.name : 'Sin PDF adjunto'));
+      };
+      $('[data-pdfpick]', box).onclick = () => file.click();
+      $('[data-pdfclear]', box).onclick = () => { st.file = null; st.keep = null; url.value = ''; stat.textContent = ''; draw(); };
+      file.onchange = () => {
+        const fl = file.files[0]; file.value = '';
+        if (!fl) return;
+        if (!/\.pdf$/i.test(fl.name) && fl.type !== 'application/pdf') { stat.textContent = 'Elige un archivo PDF.'; return; }
+        if (fl.size > MAX_PDF) { stat.textContent = 'Pesa ' + fmtSize(fl.size) + ' (máximo ' + fmtSize(MAX_PDF) + '). Usa un enlace.'; return; }
+        stat.textContent = ''; st.file = fl; url.value = ''; draw();
+      };
+      url.addEventListener('input', () => { if (url.value.trim()) st.file = null; draw(); });
+      url.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+      box.__val = () => st.file ? { file: st.file } : (url.value.trim() ? { url: url.value.trim() } : { keep: st.keep });
+      draw();
     });
 
     // Editor de insignias
@@ -374,6 +533,7 @@
       if (busy) { showErr('Espera a que termine la subida de la imagen.'); return; }
       const vals = {};
       opts.fields.forEach(f => {
+        if (f.type === 'pdf') { vals[f.name] = $('.pdffield[data-f="' + f.name + '"]', ov).__val(); return; }
         const el = form.elements[f.name];
         vals[f.name] = f.type === 'check' ? el.checked : el.value;
       });
@@ -470,7 +630,7 @@
     return `<article class="card">
       <a class="card-cover" href="#/article/${esc(a.id)}"><div class="cover" ${a.cover ? `data-bg="${esc(a.cover)}"` : ''}></div></a>
       <div class="card-body">
-        <span class="tag">${tagLine(a)}</span>
+        <span class="tag">${tagLine(a)}${a.video ? ' · ▶ Video' : ''}${a.pdf ? ' · 📄 PDF' : ''}</span>
         <h3><a href="#/article/${esc(a.id)}">${esc(a.title)}</a></h3>
         <p>${esc(a.summary)}</p>
         <span class="meta">${esc(a.authorName || '')} · ${fmtDate(a.ts)}</span>
@@ -565,6 +725,8 @@
       <h1>${esc(a.title)}</h1>
       <div class="byline">${userChip(a.authorUid, a.authorName, { badge: true })}<span class="by-meta">${fmtDate(a.ts)} · ${readTime(a.body)} min de lectura</span></div>
       ${a.summary ? `<p class="lead">${inline(a.summary)}</p>` : ''}
+      ${a.video && ytId('https://youtu.be/' + a.video) ? ytEmbed(a.video) : ''}
+      ${pdfBlock(a)}
       <div class="prose">${renderBody(a.body)}</div>
       ${canEdit(a) || isAdmin() ? `<div class="inline-tools">
         ${canEdit(a) ? `<button class="btn small ghost" data-act="edit-article" data-id="${esc(a.id)}">Editar artículo</button>` : ''}
@@ -858,20 +1020,39 @@
       { name: 'category', label: 'Categoría', type: 'select', options: cats, value: cur.category },
       { name: 'sub', label: 'Subcategoría (opcional)', value: cur.sub, hint: 'Escríbela igual que en el menú para que aparezca ahí.' },
       { name: 'summary', label: 'Resumen', type: 'textarea', rows: 2, value: cur.summary },
+      { name: 'video', label: 'Video de YouTube (opcional)', value: cur.video ? 'https://youtu.be/' + cur.video : '', maxlength: 300, hint: 'Pega el enlace del video. También puedes pegar un enlace de YouTube solo en una línea dentro del contenido y se mostrará como video.' },
+      { name: 'pdf', label: 'Archivo PDF (opcional)', type: 'pdf', value: cur.pdf || null },
       { name: 'body', label: 'Contenido', type: 'textarea', rows: 12, value: cur.body, tools: true, hint: 'Usa ## para subtítulos, "- " para viñetas, **texto** para negritas y [texto](https://…) para enlaces. El botón 🖼 inserta imágenes.' }
     ];
     if (isAdmin()) fields.push({ name: 'pin', label: 'Portada', type: 'check', checkLabel: 'Fijar en la portada', value: a ? site.featured.includes(a.id) : false });
     modal({
       title: a ? 'Editar artículo' : 'Nuevo artículo', saveLabel: a ? 'Guardar cambios' : 'Publicar', fields,
       save: async v => {
+        const pv = v.pdf || {};
+        const oldPdf = a && a.pdf ? a.pdf : null;
+        const video = v.video.trim() ? ytId(v.video) : '';
+        if (video === null) return 'El enlace de YouTube no es válido. Ejemplo: https://www.youtube.com/watch?v=XXXXXXXXXXX';
+        const btn = $('#modalRoot [data-submit]'), btnLabel = btn.textContent;
+        let pdf = null, uploaded = null;
         const obj = {
-          title: v.title.trim(), category: v.category, sub: v.sub.trim(), summary: v.summary.trim(), body: v.body, cover: v.cover || '',
+          title: v.title.trim(), category: v.category, sub: v.sub.trim(), summary: v.summary.trim(), body: v.body, cover: v.cover || '', video,
           authorUid: a ? a.authorUid : authUser.uid,
           authorName: a ? a.authorName : ((me && me.displayName) || authUser.displayName || 'Usuario'),
           ts: a ? a.ts : Date.now(), updated: Date.now()
         };
         const ref = a ? col('articles').doc(a.id) : col('articles').doc(uid());
-        await ref.set(obj);
+        try {
+          if (pv.file) { uploaded = pdf = await uploadPdf(pv.file, (i, n) => { btn.textContent = 'Subiendo PDF ' + i + '/' + n + '…'; }); }
+          else if (pv.url) {
+            pdf = normalizePdfLink(pv.url);
+            if (!pdf) return 'El enlace del PDF no es válido: debe empezar con https:// o ser una ruta como pdfs/archivo.pdf.';
+          } else pdf = pv.keep || null;
+          obj.pdf = pdf;
+          await ref.set(obj);
+        } catch (e) { if (uploaded) await deletePdfFile(uploaded); throw e; }
+        finally { btn.textContent = btnLabel; }
+        // Si el PDF anterior era un archivo y ya no se usa, borrar sus trozos
+        if (oldPdf && oldPdf.kind === 'file' && !(pdf && pdf.kind === 'file' && pdf.fid === oldPdf.fid)) deletePdfFile(oldPdf);
         if (isAdmin()) {
           const has = site.featured.includes(ref.id);
           if (v.pin && !has) {
@@ -1026,11 +1207,14 @@
         const a = articles.find(x => x.id === id);
         if (a && canEdit(a) && confirm('¿Eliminar este artículo?')) {
           col('articles').doc(id).delete()
+            .then(() => deletePdfFile(a.pdf))
             .then(() => { if (isAdmin() && site.featured.includes(id)) return saveSite({ featured: site.featured.filter(x => x !== id) }); })
             .then(() => { location.hash = '#/'; toast('Artículo eliminado'); }).catch(fail);
         }
         break;
       }
+      case 'pdf-view': togglePdf(id, b); break;
+      case 'pdf-dl': downloadPdf(id, b); break;
       case 'add-feat': if (isAdmin()) addFeatModal(); break;
       case 'feat-add': if (isAdmin()) { if (site.featured.length >= MAX_FEATURED) alert('Ya hay ' + MAX_FEATURED + ' artículos en la portada.'); else saveSite({ featured: [...site.featured, id] }).then(() => toast('Fijado en la portada')).catch(fail); } break;
       case 'feat-remove': if (isAdmin()) saveSite({ featured: site.featured.filter(x => x !== id) }).then(() => toast('Quitado de la portada')).catch(fail); break;

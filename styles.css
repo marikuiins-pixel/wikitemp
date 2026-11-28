@@ -19,7 +19,7 @@ img{max-width:100%}
 [hidden]{display:none!important}
 .muted{color:var(--muted)} .small{font-size:.85rem}
 
-/* ---------- Baaarra superior ---------- */
+/* ---------- Barra superior ---------- */
 .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:14px;background:var(--deep);color:#fff;padding:0 20px;height:66px;box-shadow:0 1px 0 rgba(255,255,255,.08)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.25rem;color:#fff;letter-spacing:-.02em}
 .brand.dark{color:var(--deep)}
@@ -315,3 +315,22 @@ button.ubadge.pick:hover{background:color-mix(in srgb,var(--bc) 22%,#fff)}
 .be-x:hover{opacity:1}
 .be-msg{color:#b3261e;min-height:1em}
 .table td .badges{margin-right:10px;margin-bottom:2px}
+
+/* ---------- PDF adjunto ---------- */
+.pdf-box{border:1px solid var(--line);background:var(--soft2);border-radius:var(--radius);padding:14px 16px;margin:0 0 28px}
+.pdf-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pdf-ico{font-size:1.8rem;line-height:1}
+.pdf-info{display:flex;flex-direction:column;min-width:0;flex:1 1 180px}
+.pdf-info strong{color:var(--deep);overflow-wrap:anywhere}
+.pdf-actions{display:flex;gap:8px;flex-wrap:wrap}
+.pdf-viewer{margin-top:14px}
+.pdf-frame{width:100%;height:min(80vh,820px);min-height:420px;border:1px solid var(--line);border-radius:12px;background:#fff;display:block}
+.pdf-note{margin:8px 0 0}
+.pdffield{display:flex;flex-direction:column;gap:10px}
+.pdfcur{font-size:.9rem;color:var(--deep);font-weight:600;overflow-wrap:anywhere}
+.pdf-or{font-size:.82rem;color:var(--muted)}
+
+/* ---------- YouTube ---------- */
+.yt-wrap{position:relative;aspect-ratio:16/9;border-radius:var(--radius);overflow:hidden;margin:0 0 28px;background:#000;box-shadow:var(--shadow-sm)}
+.prose .yt-wrap{margin:28px 0}
+.yt-wrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
