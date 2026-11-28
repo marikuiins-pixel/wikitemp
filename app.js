@@ -31,7 +31,7 @@
   if (fbOK) { firebase.initializeApp(firebaseConfig); auth = firebase.auth(); fs = firebase.firestore(); }
   const col = n => fs.collection(n);
 
-  /* ---------- Contenido por defecto ---------- */
+  /* ---------- Contenidojjj por defecto ---------- */
   const defaultSite = {
     name: 'MenteWiki',
     logo: '',
