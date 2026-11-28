@@ -31,7 +31,7 @@
   if (fbOK) { firebase.initializeApp(firebaseConfig); auth = firebase.auth(); fs = firebase.firestore(); }
   const col = n => fs.collection(n);
 
-  /* ---------- Contenidojjj por defecto ---------- */
+  /* ---------- Contenido por defecto ---------- */
   const defaultSite = {
     name: 'MenteWiki',
     logo: '',
@@ -724,14 +724,13 @@
     if (hasA && right) {
       const r = hasB && hasC ? ['b', 'c'] : (hasB ? ['b', 'b'] : ['c', 'c']);
       cols = mirror ? ratio.split(' ').reverse().join(' ') : ratio;
-      areas = mirror ? `"${r[0]} a" "${r[1]} a"` : `"a ${r[0]}" "a ${r[1]}"`;
-    } else if (hasA) { cols = '1fr'; areas = '"a"'; }
-    else { cols = '1fr'; areas = hasB && hasC ? '"b" "c"' : (hasB ? '"b"' : '"c"'); }
-    if (hasA) mob.push('"a"'); if (hasB) mob.push('"b"'); if (hasC) mob.push('"c"');
+      areas = mirror ? `'${r[0]} a' '${r[1]} a'` : `'a ${r[0]}' 'a ${r[1]}'`;
+    } else if (hasA) { cols = '1fr'; areas = "'a'"; }
+    else { cols = '1fr'; areas = hasB && hasC ? "'b' 'c'" : (hasB ? "'b'" : "'c'"); }
     const cell = (n, html) => html ? `<div class="tg-cell" style="grid-area:${n}">${html}</div>` : '';
     return {
       usesLatest: Object.keys(seen).includes('latest'),
-      html: `<div class="wrap top-wrap"><div class="top-grid h-${esc(h.height)}" style="--cols:${cols};--areas:${areas};--areas-m:${mob.join(' ')}">
+      html: `<div class="wrap top-wrap"><div class="top-grid h-${esc(h.height)}" style="--cols:${cols};--areas:${areas};--unused:0">
         ${cell('a', A)}${cell('b', B)}${cell('c', C)}</div></div>`
     };
   }
